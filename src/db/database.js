@@ -149,6 +149,12 @@ const execute_transaction = async (work) => {
                 log.error("Error during rollback: ", rollbackError);
             }
             if (e instanceof TransactionError) throw e;
+            // Postgres broke a deadlock by aborting this transaction. Nothing of it was kept, so the person
+            // is told to try again rather than shown a server error.
+            if (e.code === "40P01") {
+                log.warn(`Transaction aborted by a deadlock and rolled back: ${e.message}`);
+                throw new TransactionError(409, "Someone else was changing the same records at the same moment, so nothing was saved. Please try again.", { reason: "deadlock" });
+            }
             // Once COMMIT is on the wire its outcome is unknown, so replaying the
             // work could apply it twice.
             if (commit_sent) e.no_retry = true;

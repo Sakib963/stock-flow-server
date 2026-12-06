@@ -133,7 +133,8 @@ const deductHeldStock = async (tx, { order_oid, user_id }) => {
     const holds = await tx.get_data({
         text: `SELECT h.oid, h.inventory_oid, h.quantity, gl.giveaway_oid
                  FROM ${TABLE.STOCK_HOLD} h LEFT JOIN ${TABLE.GIVEAWAY_LINE} gl ON gl.oid = h.giveaway_line_oid
-                WHERE h.order_oid = $1 AND h.status = 'Active'`,
+                WHERE h.order_oid = $1 AND h.status = 'Active'
+                ORDER BY h.inventory_oid, h.oid`,
         values: [order_oid],
     });
     for (const h of holds) {

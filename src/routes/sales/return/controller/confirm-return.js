@@ -43,7 +43,8 @@ const confirm_return = async (request, res) => {
                 text: `SELECT rd.oid, rd.order_item_oid, rd.product_oid, rd.inventory_oid, rd.condition, rd.return_quantity::int AS return_quantity,
                               oi.product_name, oi.quantity::int AS sold_quantity, oi.returned_qty::int AS returned_qty
                          FROM ${TABLE.RETURN_DETAILS} rd JOIN ${TABLE.ORDER_ITEMS} oi ON oi.oid = rd.order_item_oid
-                        WHERE rd.return_oid = $1`,
+                        WHERE rd.return_oid = $1
+                        ORDER BY rd.inventory_oid, rd.oid`,
                 values: [return_oid],
             });
             const corrected = new Map(conditions.map((c) => [c.oid, c.condition]));

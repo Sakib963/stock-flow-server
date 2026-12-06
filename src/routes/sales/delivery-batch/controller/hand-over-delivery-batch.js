@@ -30,6 +30,14 @@ const hand_over_delivery_batch = async (request, res) => {
                         WHERE bo.batch_oid = $1 AND bo.active ORDER BY o.created_on, o.oid FOR UPDATE OF o`,
                 values: [oid],
             });
+            // Every batch these parcels take from is locked up front, in one order. Locked order by order, a
+            // hand-over and a counter sale taking the same two batches the other way round could deadlock.
+            await tx.get_data({
+                text: `SELECT i.oid FROM ${TABLE.INVENTORY} i
+                        WHERE i.oid IN (SELECT h.inventory_oid FROM ${TABLE.STOCK_HOLD} h WHERE h.order_oid = ANY($1) AND h.status = 'Active')
+                        ORDER BY i.oid FOR UPDATE OF i`,
+                values: [orders.filter((order) => order.ready).map((order) => order.oid)],
+            });
             const dispatched = [];
             const left_out = [];
             for (const order of orders) {

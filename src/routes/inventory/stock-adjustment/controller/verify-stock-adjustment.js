@@ -40,7 +40,10 @@ const verify_stock_adjustment = async (request, res) => {
 
                   let units_in = 0;
                   let units_out = 0;
-                  for (const [index, line] of lines.entries()) {
+                  // Batches are locked in one order, so this and a sale touching the same batches cannot deadlock.
+                  // A line that opens a new batch has none to lock and goes last; the index stays the line's number.
+                  const by_batch = ([, a], [, b]) => (a.inventory_oid === b.inventory_oid ? 0 : a.inventory_oid === null ? 1 : b.inventory_oid === null ? -1 : a.inventory_oid < b.inventory_oid ? -1 : 1);
+                  for (const [index, line] of [...lines.entries()].sort(by_batch)) {
                         if (line.direction === "out") {
                               const taken = await deductFreeStock(tx, { inventory_oid: line.inventory_oid, quantity: line.quantity, reason: movement, source_oid: oid, user_id });
                               if (!taken) {

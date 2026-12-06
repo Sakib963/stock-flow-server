@@ -81,13 +81,19 @@ const checkout_pos_sale = async (request, res) => {
 
             await insert_lines(tx, order_oid, lines);
             // Batches in one order, so two counters selling the same two batches cannot each wait on the other.
-            for (const line of [...lines].sort((a, b) => a.inventory_oid.localeCompare(b.inventory_oid))) {
+            for (const line of [...lines].sort((a, b) => (a.inventory_oid < b.inventory_oid ? -1 : a.inventory_oid > b.inventory_oid ? 1 : 0))) {
                 const deducted = await deductSellableStock(tx, { inventory_oid: line.inventory_oid, quantity: line.quantity, order_oid, user_id });
                 if (!deducted) {
                     const left = await sellable_of(tx, line.inventory_oid);
                     fail(409, `Only ${left} left of ${batch_name(line)}. Reduce or remove the line.`, { inventory_oid: line.inventory_oid, sellable: left });
                 }
-                await incrementProductStat(tx, { product_oid: line.product_oid, column: "total_sold", quantity: line.quantity, user_id });
+            }
+            // The products' figures rows are locked after every batch and in one order too, so two checkouts
+            // selling the same two products from batches that sort the other way round cannot deadlock.
+            const sold = new Map();
+            for (const line of lines) sold.set(line.product_oid, (sold.get(line.product_oid) ?? 0) + line.quantity);
+            for (const [product_oid, quantity] of [...sold].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+                await incrementProductStat(tx, { product_oid, column: "total_sold", quantity, user_id });
             }
 
             await recordStatusHistory(tx, { order_oid, from_status: parked.rowCount === 1 ? "Draft" : null, to_status: "Purchased", reason: parked.rowCount === 1 ? "Parked cart checked out" : "POS checkout", user_id });
