@@ -356,6 +356,11 @@ const release_po = (po) => {
     for (const l of po.lines) open_po_units.set(l.product.oid, Math.max(0, (open_po_units.get(l.product.oid) || 0) - l.quantity));
 };
 
+const pay_po = async (oid) => {
+    const [row] = await read("SELECT total_amount::int AS total, xmin::text AS version FROM purchase WHERE oid = $1", [oid]);
+    await ok("manager", API.po_payment, { oid, version: row.version, payment_status: "paid", paid_amount: row.total });
+};
+
 const verify_po = async (t, po) => {
     const details = await read("SELECT oid, product_oid, ordered_quantity::int AS ordered_quantity, ordered_unit_price::int AS unit_price FROM purchase_details WHERE purchase_oid = $1", [po.oid]);
     const lines = details.map((d) => {
@@ -372,10 +377,7 @@ const verify_po = async (t, po) => {
     if (!done) return;
     if (!po.packaging) await resync_stock(details.map((d) => d.product_oid));
     if (po.payment_status !== "paid" && rng.chance(0.9)) {
-        schedule(t + rng.int(7, 45) * DAY, async () => {
-            const [row] = await read("SELECT total_amount::int AS total FROM purchase WHERE oid = $1", [po.oid]);
-            await ok("manager", API.po_payment, { oid: po.oid, payment_status: "paid", paid_amount: row.total });
-        });
+        schedule(t + rng.int(7, 45) * DAY, () => pay_po(po.oid));
     }
 };
 
@@ -1101,13 +1103,13 @@ const resume_business = async () => {
     for (const p of unpaid) {
         const due = p.verified + rng.int(7, 45) * DAY;
         if (p.verified + 45 * DAY < START || rng.chance(0.1)) continue;
-        schedule(Math.max(due, soon(1, 24)), () => ok("manager", API.po_payment, { oid: p.oid, payment_status: "paid", paid_amount: p.total }));
+        schedule(Math.max(due, soon(1, 24)), () => pay_po(p.oid));
     }
 
     // Pre-orders still waiting for their stock.
     const bookings = await read(
-        `SELECT p.oid, p.status, p.created_by, p.customer_phone, p.advance_paid::int AS advance, json_agg(json_build_object('product_oid', i.product_oid, 'quantity', i.quantity::int)) AS lines
-           FROM pre_orders p JOIN pre_order_items i ON i.pre_order_oid = p.oid WHERE p.status IN ('Pending', 'Confirmed') GROUP BY p.oid`
+        `SELECT p.oid, p.status, p.created_by, c.phone AS customer_phone, p.advance_paid::int AS advance, json_agg(json_build_object('product_oid', i.product_oid, 'quantity', i.quantity::int)) AS lines
+           FROM pre_orders p JOIN pre_order_items i ON i.pre_order_oid = p.oid LEFT JOIN customers c ON c.oid = p.customer_oid WHERE p.status IN ('Pending', 'Confirmed') GROUP BY p.oid, c.phone`
     );
     for (const b of bookings) {
         const customer = by_phone.get(b.customer_phone);
